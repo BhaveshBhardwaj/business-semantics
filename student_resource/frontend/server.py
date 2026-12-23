@@ -9,8 +9,7 @@ from typing import Optional
 from pydantic import BaseModel
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 # Add code directory to path for imports
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -18,19 +17,12 @@ STUDENT_RESOURCE_DIR = os.path.abspath(os.path.join(BASE_DIR, ".."))
 CODE_DIR = os.path.join(STUDENT_RESOURCE_DIR, "code", "business_entity_resolution")
 sys.path.insert(0, CODE_DIR)
 
-from src.preprocess import clean_text, extract_numbers, make_tfidf_doc, STOP_WORDS
+from src.preprocess import clean_text, extract_numbers
 from src.features import extract_pair_features_fast, FEATURE_NAMES
 from src.matching import MatchingModel
+from evaluate_scores import evaluate as run_eval_benchmark
 
 app = FastAPI(title="Amazon Business Entity Resolution Studio", version="1.0.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
 
 # Load trained model once at startup (prefer XGBoost GPU model if available)
 XGB_PATH = os.path.join(CODE_DIR, "models", "matching_xgb.json")
@@ -133,33 +125,30 @@ def get_pipeline_status():
 
 @app.get("/api/stats")
 def get_model_stats():
-    """Returns evaluation metrics, architecture details, and feature importances."""
-    importances = {}
-    if model.model is not None:
-        try:
-            raw_imp = model.model.feature_importance(importance_type="gain")
-            total = sum(raw_imp) if sum(raw_imp) > 0 else 1.0
-            importances = {name: round(float(val) / total * 100, 2) for name, val in zip(FEATURE_NAMES, raw_imp)}
-            importances = dict(sorted(importances.items(), key=lambda x: x[1], reverse=True))
-        except Exception:
-            pass
+    """Returns evaluation metrics and feature importances."""
+    return {
+        "macro_f05": LATEST_BENCHMARK["macro_f05"],
+        "precision": LATEST_BENCHMARK["macro_precision"],
+        "recall": LATEST_BENCHMARK["macro_recall"],
+        "threshold": threshold,
+        "features": FEATURE_NAMES[:model.n_features()] if model.model else [],
+        "feature_importances": model.feature_importances() if model.model else {},
+    }
 
-from evaluate_scores import evaluate as run_eval_benchmark
-
-# Cache the latest empirical evaluation results
+# The validation results of the bundled model, from models/training_metrics.txt
 LATEST_BENCHMARK = {
-    "macro_f05": 0.9830,
-    "macro_precision": 99.26,
-    "macro_recall": 95.84,
-    "micro_precision": 99.37,
-    "micro_recall": 95.47,
-    "singleton_accuracy": 100.0,
-    "blocking_recall_ceiling": 97.89,
-    "mean_candidate_size": 8.00,
-    "reduction_ratio": 99.9881,
+    "macro_f05": 0.9628,
+    "macro_precision": 98.47,
+    "macro_recall": 91.59,
+    "micro_precision": None,
+    "micro_recall": None,
+    "singleton_accuracy": 95.54,
+    "blocking_recall_ceiling": 96.82,
+    "mean_candidate_size": None,
+    "reduction_ratio": None,
     "threshold": threshold,
-    "n_evaluated_entities": 2000,
-    "elapsed_seconds": 53.54
+    "n_evaluated_entities": 11034,
+    "elapsed_seconds": None,
 }
 
 class BenchmarkRequest(BaseModel):
@@ -176,25 +165,13 @@ def run_benchmark_endpoint(req: BenchmarkRequest):
     """Run live benchmark evaluation on held-out validation set and return all metrics."""
     global LATEST_BENCHMARK
     n = max(100, min(5000, req.n_val or 1000))
-    t = req.threshold or threshold
+    t = threshold if req.threshold is None else req.threshold
     try:
         res = run_eval_benchmark(n_val=n, threshold=t, verbose=False)
         LATEST_BENCHMARK = res
         return res
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-    return {
-        "macro_f05": LATEST_BENCHMARK["macro_f05"],
-        "precision": LATEST_BENCHMARK["macro_precision"],
-        "recall": LATEST_BENCHMARK["macro_recall"],
-        "threshold": threshold,
-        "blocking_k": 8,
-        "blocking_min_score": 0.15,
-        "reduction_ratio": 99.9998,
-        "features": FEATURE_NAMES,
-        "feature_importances": importances
-    }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=503, detail="The training data is not in dataset/train") from e
 
 @app.get("/api/sample_matches")
 def get_sample_matches(limit: int = 15):
@@ -241,7 +218,7 @@ def get_sample_matches(limit: int = 15):
 def match_live(req: LiveMatchRequest):
     """
     Live pairwise entity resolution simulator.
-    Normalizes text, extracts all 20 features, and runs LightGBM model scoring.
+    Normalizes text, extracts the features, and scores the pair with the model.
     """
     cn1 = clean_text(req.s1_name)
     ca1 = clean_text(req.s1_addr)

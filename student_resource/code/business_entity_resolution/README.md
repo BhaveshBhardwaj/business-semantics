@@ -3,7 +3,7 @@
 ## Overview
 High-precision entity resolution system that matches business entities across
 multiple data sources (Source 1, Source 2, Source 3) using TF-IDF blocking +
-LightGBM pairwise classification, optimized for **Macro F₀.₅ ≥ 0.999**.
+gradient boosting on candidate pairs, tuned for **Macro F₀.₅**.
 
 ## Architecture
 ```
@@ -16,11 +16,11 @@ Source 1 Entities
            ▼
 ┌──────────────────┐
 │  TF-IDF Blocking     │   HashingVectorizer + sparse top-K retrieval
-│  (top_k=15, min=0.05)│   + exact company name index fallback
+│  (top_k=25)        │   + exact company name index fallback
 └──────────┬───────┘
            ▼
 ┌──────────────────┐
-│  28-Feature Extraction│   name sims, address sims, number overlap,
+│  36-Feature Extraction│   name sims, address sims, number overlap,
 │                        │   cross-field matches, blocking scores
 └──────────┬───────┘
            ▼
@@ -52,13 +52,10 @@ Source 1 Entities
 - **Issue**: GPU underutilized (1.2GB/6GB VRAM); MLP wrong architecture for
   28-feature tabular data; small sample still limits generalization
 
-### Iteration 3 (Current): Full-Data LightGBM
-- **Model**: LightGBM GBDT (127 leaves, depth 8) — optimal for tabular
-- **Training**: ALL 2.2M entities, 7.6M+ positive pairs
-- **Blocking**: Expanded to top_k=15, min_score=0.05 for near-100% recall
-- **Features**: 28 pairwise signals + exact name index + hard negative mining
-- **Threshold**: 3-phase sweep (coarse→fine→ultra-fine) optimized for F₀.₅
-- **Target**: Macro F₀.₅ ≥ 0.999
+### Iteration 3 (bundled model): XGBoost on 10% of the data
+- **Training**: 209,648 entities, 11.1M candidate pairs, 28 features, 938 rounds
+- **Result**: Macro F₀.₅ = 0.963 on 11,034 validation entities (see `models/training_metrics.txt`)
+- **Later changes**: 8 more features and wider blocking. No model has been trained with them yet.
 
 ## Training
 
@@ -97,15 +94,14 @@ business_entity_resolution/
 ├── requirements.txt      # Python dependencies
 ├── README.md             # This file
 ├── models/
-│   ├── matching_lgbm.txt     # Trained LightGBM model
-│   ├── matching_xgb.json     # (Optional) XGBoost GPU model
+│   ├── matching_xgb.json     # Trained XGBoost model
 │   ├── threshold.txt         # Optimal decision threshold
 │   └── training_metrics.txt  # Training run metrics
 └── src/
     ├── __init__.py
     ├── preprocess.py     # Text normalization & cleaning
     ├── blocking.py       # TF-IDF blocking engine
-    ├── features.py       # 28-feature pairwise extraction
+    ├── features.py       # 36-feature pairwise extraction
     ├── matching.py       # Model loading & prediction
     └── pipeline.py       # End-to-end inference orchestrator
 ```

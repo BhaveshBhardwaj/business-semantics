@@ -140,12 +140,30 @@ class MatchingModel:
         if self.model is None:
             raise ValueError("Model is not trained or loaded.")
 
+        # New features are only ever added at the end, so older models use the first ones.
+        n_features = self.n_features()
+        X = np.asarray(X, dtype=np.float32)[:, :n_features]
         if self.backend == "xgboost":
             import xgboost as xgb
-            dmat = xgb.DMatrix(X, feature_names=FEATURE_NAMES)
+            dmat = xgb.DMatrix(X, feature_names=FEATURE_NAMES[:n_features])
             return self.model.predict(dmat)
+        return self.model.predict(X)
+
+    def n_features(self) -> int:
+        if self.backend == "xgboost":
+            return self.model.num_features()
+        return self.model.num_feature()
+
+    def feature_importances(self) -> dict:
+        """Share of the total gain of each feature in percent, largest first."""
+        names = FEATURE_NAMES[:self.n_features()]
+        if self.backend == "xgboost":
+            gains = self.model.get_score(importance_type="total_gain")
         else:
-            return self.model.predict(X)
+            gains = dict(zip(names, self.model.feature_importance(importance_type="gain")))
+        total = sum(gains.values()) or 1.0
+        shares = {name: round(float(gains.get(name, 0.0)) / total * 100, 2) for name in names}
+        return dict(sorted(shares.items(), key=lambda item: item[1], reverse=True))
 
     def save(self, filepath: str):
         """Save model to file."""

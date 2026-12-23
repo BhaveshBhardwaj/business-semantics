@@ -39,13 +39,13 @@ def evaluate(n_val: int = 5000, threshold: float = None, verbose: bool = True):
         else:
             threshold = 0.65
 
-    # Auto-detect best model (prefer LightGBM, then XGBoost)
+    # Same order as in main.py, because threshold.txt belongs to that model
     lgb_path = os.path.join(base_dir, "models", "matching_lgbm.txt")
     xgb_path = os.path.join(base_dir, "models", "matching_xgb.json")
-    if os.path.isfile(lgb_path):
-        model_path = lgb_path
-    elif os.path.isfile(xgb_path):
+    if os.path.isfile(xgb_path):
         model_path = xgb_path
+    elif os.path.isfile(lgb_path):
+        model_path = lgb_path
     else:
         raise FileNotFoundError(f"No trained model found in models/. Run train_model.py first.")
 

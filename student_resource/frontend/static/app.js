@@ -342,9 +342,9 @@ function displayBenchmarkResults(data) {
     document.getElementById('res-macro-rec').textContent = `${data.macro_recall.toFixed(2)}%`;
     document.getElementById('res-singleton-acc').textContent = `${data.singleton_accuracy.toFixed(2)}%`;
     document.getElementById('res-blocking-rec').textContent = `${data.blocking_recall_ceiling.toFixed(2)}%`;
-    document.getElementById('res-reduction').textContent = `${data.reduction_ratio.toFixed(3)}%`;
-    document.getElementById('res-micro-prec').textContent = `${data.micro_precision.toFixed(2)}%`;
-    document.getElementById('res-eval-time').textContent = `${data.elapsed_seconds.toFixed(1)}s`;
+    document.getElementById('res-reduction').textContent = data.reduction_ratio === null ? '–' : `${data.reduction_ratio.toFixed(3)}%`;
+    document.getElementById('res-micro-prec').textContent = data.micro_precision === null ? '–' : `${data.micro_precision.toFixed(2)}%`;
+    document.getElementById('res-eval-time').textContent = data.elapsed_seconds === null ? '–' : `${data.elapsed_seconds.toFixed(1)}s`;
     document.getElementById('res-eval-entities').textContent = `${data.n_evaluated_entities.toLocaleString()} Entities Scored`;
   }
 }
