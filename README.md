@@ -14,16 +14,16 @@
 Modern commercial platforms ingest merchant and business identity data from heterogeneous, noisy data sources ($S_1$, $S_2$, $S_3$). This repository implements an end-to-end, high-performance Entity Resolution pipeline optimized for **Macro-averaged $F_{0.5}$** (penalizing false positives $2\times$ heavier than false negatives):
 
 * **Multi-Resolution Blocking**: Sub-linear candidate pruning with TF-IDF character $n$-grams + 4 auxiliary fast-path indices (exact name, compact name, rare-token inverted index, address anchor index).
-* **28-Feature Dense Engineering**: Comprehensive phonetic, token-set, character 3-gram Jaccard, prefix containment, and numeric consistency features with zero external API dependencies.
-* **GPU-Accelerated XGBoost / LightGBM**: Trained on over **11.7 million candidate pairs** across 220,682 entities with Optuna Bayesian hyperparameter optimization.
-* **Precision-Calibrated Thresholding**: Fine-grained sweep targeting Macro $F_{0.5}$ and zero false merges on singletons.
+* **36-Feature Dense Engineering**: Comprehensive phonetic, token-set, character 3-gram Jaccard, prefix containment, and numeric consistency features with zero external API dependencies.
+* **GPU-Accelerated XGBoost / LightGBM**: Trained on over **11.7 million candidate pairs** across 220,682 entities (10% of the training data) with Optuna Bayesian hyperparameter optimization.
+* **Precision-Calibrated Thresholding**: Fine-grained sweep that maximises Macro $F_{0.5}$ on validation data.
 * **Interactive Executive Dashboard**: FastAPI + Vanilla HTML/CSS/JS frontend with live entity matching sandbox, pipeline monitor, and benchmark runner.
 
 ---
 
 ## 🏆 Benchmark & Validation Results
 
-Evaluated on held-out validation data ($N = 11,034$ entities / $584,136$ candidate pairs):
+Results of the bundled model on validation entities that were left out of training ($N = 11,034$ entities / $584,136$ candidate pairs):
 
 | Metric | Score / Value | Description |
 | :--- | :---: | :--- |
@@ -34,6 +34,13 @@ Evaluated on held-out validation data ($N = 11,034$ entities / $584,136$ candida
 | **Pairwise ROC AUC** | **$0.99974$** | Extreme discriminative separation between matches & non-matches |
 | **Blocking Recall** | **$96.82\%$** | Search space reduction of $>99.98\%$ |
 
+These numbers come from `models/training_metrics.txt`. The decision threshold was chosen on the same
+validation entities, so expect slightly lower scores on new data.
+
+Since that model was trained, 8 features and more blocking channels were added. The model uses the
+first 28 features and has not been scored with the new blocking. Retrain it to use all 36. The files
+in `student_resource/output/` are a sample of about 4,800 rows, not a complete submission.
+
 ---
 
 ## 🏗️ System Architecture
@@ -43,7 +50,7 @@ flowchart TD
     A[Raw Source Records S1, S2, S3] --> B[Text Preprocessing & Normalization]
     B --> C[Multi-Resolution Blocking Engine]
     C -->|Top-K + Exact + Anchor| D[Candidate Pair Generation]
-    D --> E[28-Feature Dense Extractor]
+    D --> E[36-Feature Dense Extractor]
     E --> F[XGBoost GPU / LightGBM Classifier]
     F --> G[Precision Threshold Optimizer]
     G --> H[Final matching_results.tsv]
@@ -55,7 +62,7 @@ flowchart TD
 - Generates character 3-grams for words $\ge 4$ characters to absorb OCR/transliteration typos.
 - Extracts numeric anchors (`num_X`) to disambiguate branches, suite numbers, and zip codes.
 
-### 2. 28-Dimensional Feature Extraction
+### 2. 36-Dimensional Feature Extraction
 - **Name Signals**: Fuzzy token sort ratio, token set ratio, partial ratio, character 3-gram Jaccard, first word match, prefix match, length ratio, token count diff.
 - **Address Signals**: Fuzzy address ratio, token set ratio, address number exact match, length diff.
 - **Structural Signals**: Strict numeric conflict flag, shared numeric count, blocking cosine score, blocking rank.
@@ -116,7 +123,7 @@ business-semantics/
 │   │       │   └── best_xgb_params.json # Optuna tuned hyperparameter dictionary
 │   │       ├── src/
 │   │       │   ├── blocking.py          # TF-IDF & multi-channel blocking indices
-│   │       │   ├── features.py          # 28-feature extraction functions
+│   │       │   ├── features.py          # 36-feature extraction functions
 │   │       │   ├── preprocess.py        # Entity normalization & n-gram generation
 │   │       │   └── pipeline.py          # Batch inference & streaming prediction
 │   │       ├── main.py                  # CLI entrypoint for test prediction
@@ -132,6 +139,12 @@ business-semantics/
 │   └── README.md                        # Problem statement guide
 ├── .gitignore
 └── README.md
+```
+
+### 6. Tests
+```bash
+pip install -r code/business_entity_resolution/requirements.txt pytest httpx
+pytest tests
 ```
 
 ---
